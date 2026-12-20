@@ -57,6 +57,7 @@ output/texts/*
 # Your tracked-bill list is working data; config/bills.example.json shows the format.
 config/bills.json
 config/bills-search.json
+config/bills-*.json
 
 # Keep example files
 !config/bills.example.json

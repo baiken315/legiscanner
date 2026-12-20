@@ -12,6 +12,7 @@
 </header>
 
 <div class="container">
+    <div class="top-toolbar">
     <!-- Session switcher (multi-session browsing) -->
     {% include "partials/session_switcher.html" %}
 
@@ -39,6 +40,7 @@
         </button>
         <div id="pipeline-status"><span class="pipeline-idle">Ready</span></div>
     </div>
+    </div><!-- /top-toolbar -->
 
     <!-- Filters -->
     <div class="filters">
@@ -48,8 +50,9 @@
                    hx-get="/bills"
                    hx-trigger="keyup changed delay:300ms"
                    hx-target="#bill-grid"
-                   hx-include="#impact, #hide_low_relevance, #watching_only, #tags, #sort, #bill_numbers">
+                   hx-include="#impact, #hide_low_relevance, #watching_only, #tags, #sort, #bill_numbers, #outcome_area, #area_impact">
         </div>
+
 
         <div class="filter-group bill-numbers-filter">
             <label for="bill_numbers">Bill Numbers</label>
@@ -57,7 +60,7 @@
                    hx-get="/bills"
                    hx-trigger="keyup changed delay:500ms"
                    hx-target="#bill-grid"
-                   hx-include="#search, #impact, #hide_low_relevance, #watching_only, #tags, #sort">
+                   hx-include="#search, #impact, #hide_low_relevance, #watching_only, #tags, #sort, #outcome_area, #area_impact">
             <small class="filter-hint">Comma-separated bill numbers</small>
         </div>
 
@@ -68,7 +71,7 @@
                        hx-get="/bills"
                        hx-trigger="change"
                        hx-target="#bill-grid"
-                       hx-include="#search, #hide_low_relevance, #watching_only, #tags, #sort, #bill_numbers">
+                       hx-include="#search, #hide_low_relevance, #watching_only, #tags, #sort, #bill_numbers, #outcome_area, #area_impact">
                 <label class="impact-checkbox">
                     <input type="checkbox" value="5" checked onchange="updateImpactFilter()">
                     <span class="impact-badge impact-5">5</span>
@@ -92,24 +95,48 @@
             </div>
         </div>
 
-        <div class="filter-group checkbox-group">
+        <div class="filter-group outcome-area-filter">
+            <label for="outcome_area">Outcome Area</label>
+            <div class="outcome-area-controls">
+                <select id="outcome_area" name="outcome_area"
+                        hx-get="/bills"
+                        hx-trigger="change"
+                        hx-target="#bill-grid"
+                        hx-include="#search, #impact, #hide_low_relevance, #watching_only, #tags, #sort, #bill_numbers, #area_impact">
+                    <option value="">Any area</option>
+                    {% for area in outcome_areas %}
+                    <option value="{{ area.slug }}">{{ area.name }}</option>
+                    {% endfor %}
+                </select>
+                <select id="area_impact" name="area_impact" title="Minimum score in this area"
+                        hx-get="/bills"
+                        hx-trigger="change"
+                        hx-target="#bill-grid"
+                        hx-include="#search, #impact, #hide_low_relevance, #watching_only, #tags, #sort, #bill_numbers, #outcome_area">
+                    <option value="">Any score</option>
+                    <option value="2">2+</option>
+                    <option value="3">3+</option>
+                    <option value="4">4+</option>
+                    <option value="5">5 only</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="filter-group checkbox-group checkbox-pair">
             <label>
                 <input type="checkbox" id="hide_low_relevance" name="hide_low_relevance" value="on" checked
                        hx-get="/bills"
                        hx-trigger="change"
                        hx-target="#bill-grid"
-                       hx-include="#search, #impact, #watching_only, #tags, #sort, #bill_numbers">
+                       hx-include="#search, #impact, #watching_only, #tags, #sort, #bill_numbers, #outcome_area, #area_impact">
                 Hide low relevance
             </label>
-        </div>
-
-        <div class="filter-group checkbox-group">
             <label>
                 <input type="checkbox" id="watching_only" name="watching_only" value="on"
                        hx-get="/bills"
                        hx-trigger="change"
                        hx-target="#bill-grid"
-                       hx-include="#search, #impact, #hide_low_relevance, #tags, #sort, #bill_numbers">
+                       hx-include="#search, #impact, #hide_low_relevance, #tags, #sort, #bill_numbers, #outcome_area, #area_impact">
                 Watching only
             </label>
         </div>
@@ -122,7 +149,7 @@
                        hx-get="/bills"
                        hx-trigger="change"
                        hx-target="#bill-grid"
-                       hx-include="#search, #impact, #hide_low_relevance, #watching_only, #sort, #bill_numbers">
+                       hx-include="#search, #impact, #hide_low_relevance, #watching_only, #sort, #bill_numbers, #outcome_area, #area_impact">
                 <div class="tag-dropdown" id="tag-dropdown">
                     {% for tag in all_tags %}
                     <label class="tag-dropdown-item">
@@ -141,7 +168,7 @@
                     hx-get="/bills"
                     hx-trigger="change"
                     hx-target="#bill-grid"
-                    hx-include="#search, #impact, #hide_low_relevance, #watching_only, #tags, #bill_numbers">
+                    hx-include="#search, #impact, #hide_low_relevance, #watching_only, #tags, #bill_numbers, #outcome_area, #area_impact">
                 <option value="bill_number">Bill Number</option>
                 <option value="impact">Impact</option>
                 <option value="watching">Watching First</option>
@@ -153,20 +180,21 @@
         <div class="bill-count" id="bill-count">{{ bill_count }} bills</div>
     </div>
 
-    <!-- Bulk Actions -->
+    <!-- Bulk Actions (collapsed by default) -->
+    <details class="bulk-details">
+        <summary>Bulk Actions</summary>
     <div class="bulk-actions" id="bulk-actions">
-        <span class="bulk-actions-label">Bulk Actions:</span>
         <button class="btn btn-sm btn-secondary"
                 hx-post="/bills/bulk/watch"
                 hx-target="#bill-grid"
-                hx-include="#search, #impact, #hide_low_relevance, #watching_only, #tags, #sort, #bill_numbers"
+                hx-include="#search, #impact, #hide_low_relevance, #watching_only, #tags, #sort, #bill_numbers, #outcome_area, #area_impact"
                 hx-confirm="Watch all filtered bills?">
             &#9734; Watch All
         </button>
         <button class="btn btn-sm btn-secondary"
                 hx-post="/bills/bulk/unwatch"
                 hx-target="#bill-grid"
-                hx-include="#search, #impact, #hide_low_relevance, #watching_only, #tags, #sort, #bill_numbers"
+                hx-include="#search, #impact, #hide_low_relevance, #watching_only, #tags, #sort, #bill_numbers, #outcome_area, #area_impact"
                 hx-confirm="Unwatch all filtered bills?">
             Unwatch All
         </button>
@@ -180,7 +208,7 @@
             <button class="btn btn-sm btn-primary"
                     hx-post="/bills/bulk/tag"
                     hx-target="#bill-grid"
-                    hx-include="#search, #impact, #hide_low_relevance, #watching_only, #tags, #sort, #bill_numbers, #bulk_tag_select"
+                    hx-include="#search, #impact, #hide_low_relevance, #watching_only, #tags, #sort, #bill_numbers, #outcome_area, #area_impact, #bulk_tag_select"
                     hx-vals='js:{bulk_tag: document.getElementById("bulk_tag_select").value}'
                     hx-confirm="Add this tag to all filtered bills?"
                     onclick="if (!document.getElementById('bulk_tag_select').value) { alert('Please select a tag'); return false; }">
@@ -191,7 +219,7 @@
             <button class="btn btn-sm btn-primary"
                     hx-post="/bills/bulk/tag"
                     hx-target="#bill-grid"
-                    hx-include="#search, #impact, #hide_low_relevance, #watching_only, #tags, #sort, #bill_numbers, #bulk_tag_new"
+                    hx-include="#search, #impact, #hide_low_relevance, #watching_only, #tags, #sort, #bill_numbers, #outcome_area, #area_impact, #bulk_tag_new"
                     hx-vals='js:{bulk_tag: document.getElementById("bulk_tag_new").value}'
                     hx-confirm="Add this tag to all filtered bills?"
                     onclick="if (!document.getElementById('bulk_tag_new').value.trim()) { alert('Please enter a tag name'); return false; }">
@@ -208,7 +236,7 @@
             <button class="btn btn-sm btn-danger"
                     hx-post="/bills/bulk/delete-tag"
                     hx-target="#bill-grid"
-                    hx-include="#search, #impact, #hide_low_relevance, #watching_only, #tags, #sort, #bill_numbers, #bulk_delete_tag_select"
+                    hx-include="#search, #impact, #hide_low_relevance, #watching_only, #tags, #sort, #bill_numbers, #outcome_area, #area_impact, #bulk_delete_tag_select"
                     hx-vals='js:{delete_tag: document.getElementById("bulk_delete_tag_select").value}'
                     hx-confirm="Remove this tag from all filtered bills? This will delete it from both user tags and AI tags."
                     onclick="if (!document.getElementById('bulk_delete_tag_select').value) { alert('Please select a tag to delete'); return false; }">
@@ -219,6 +247,7 @@
             📥 Export CSV
         </button>
     </div>
+    </details>
 
     <!-- Bill Grid -->
     <div class="bill-grid" id="bill-grid">
@@ -473,6 +502,8 @@
         params.set('tags', document.getElementById('tags').value || '');
         params.set('sort', document.getElementById('sort').value || 'bill_number');
         params.set('bill_numbers', document.getElementById('bill_numbers').value || '');
+        params.set('outcome_area', document.getElementById('outcome_area').value || '');
+        params.set('area_impact', document.getElementById('area_impact').value || '');
 
         // Add selected columns
         params.set('columns', selectedColumns.join(','));

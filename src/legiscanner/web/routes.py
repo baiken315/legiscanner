@@ -3,6 +3,7 @@
 import csv
 import html
 import io
+import json
 import logging
 import re
 import sqlite3
@@ -115,6 +116,8 @@ def _parse_filters(
     watching_only: str = "",
     tags: str = "",
     bill_numbers: str = "",
+    outcome_area: str = "",
+    area_impact: str = "",
 ) -> dict:
     """Parse the web app's query/form filter params into db.list_bills() kwargs."""
     selected_tags = [t.strip() for t in tags.split(",") if t.strip()]
@@ -143,7 +146,20 @@ def _parse_filters(
         "watching_only": watching_only == "on",
         "tags": selected_tags,
         "bill_numbers": filter_bill_numbers,
+        "outcome_area_slug": outcome_area.strip() or None,
+        "min_area_impact": int(area_impact) if area_impact.strip().isdigit() else None,
     }
+
+
+def _resolve_outcome_area(conn: sqlite3.Connection, session_id: int, filters: dict) -> None:
+    """Translate the slug-based outcome_area filter into this session's area id.
+
+    Slugs are stable across sessions; area ids are not (seeded per session).
+    An unseeded slug resolves to -1, which matches no bills.
+    """
+    slug = filters.pop("outcome_area_slug", None)
+    if slug is not None:
+        filters["outcome_area_id"] = db.get_or_create_outcome_area(conn, session_id, slug) or -1
 
 
 def get_bill_tags(bill: dict[str, Any]) -> list[str]:
@@ -178,6 +194,7 @@ async def index(
 
     filtered_bills = db.list_bills(conn, session_id, hide_low_relevance=True)
     all_tags = db.get_all_tags(conn, session_id)
+    outcome_areas = db.list_outcome_areas(conn, session_id)
     session = db.get_session(conn, session_id)
 
     return templates.TemplateResponse(
@@ -186,6 +203,7 @@ async def index(
             "request": request,
             "bills": filtered_bills,
             "all_tags": all_tags,
+            "outcome_areas": outcome_areas,
             "bill_count": len(filtered_bills),
             "all_sessions": all_sessions,
             "current_session_id": session_id,
@@ -204,6 +222,8 @@ async def bills_list(
     tags: str = "",
     sort: str = "bill_number",
     bill_numbers: str = "",
+    outcome_area: str = "",
+    area_impact: str = "",
     session: int | None = None,
     conn: sqlite3.Connection = Depends(get_conn),
     session_id: int = Depends(get_session_id),
@@ -214,9 +234,13 @@ async def bills_list(
     the active-session default so a user can browse any session.
     """
     templates = request.app.state.templates
-    filters = _parse_filters(search, impact, hide_low_relevance, watching_only, tags, bill_numbers)
+    filters = _parse_filters(
+        search, impact, hide_low_relevance, watching_only, tags, bill_numbers,
+        outcome_area, area_impact,
+    )
     if session is not None and db.get_session(conn, session):
         session_id = session
+    _resolve_outcome_area(conn, session_id, filters)
     filtered_bills = db.list_bills(conn, session_id, sort=sort, **filters)
 
     return templates.TemplateResponse(
@@ -637,7 +661,9 @@ async def bulk_watch(
     filters = _parse_filters(
         form.get("search", ""), form.get("impact", ""), form.get("hide_low_relevance", ""),
         form.get("watching_only", ""), form.get("tags", ""), form.get("bill_numbers", ""),
+        form.get("outcome_area", ""), form.get("area_impact", ""),
     )
+    _resolve_outcome_area(conn, session_id, filters)
     sort = form.get("sort", "bill_number")
 
     # One set-based update instead of a per-bill SELECT + UPDATE (N+1).
@@ -673,7 +699,9 @@ async def bulk_unwatch(
     filters = _parse_filters(
         form.get("search", ""), form.get("impact", ""), form.get("hide_low_relevance", ""),
         form.get("watching_only", ""), form.get("tags", ""), form.get("bill_numbers", ""),
+        form.get("outcome_area", ""), form.get("area_impact", ""),
     )
+    _resolve_outcome_area(conn, session_id, filters)
     sort = form.get("sort", "bill_number")
 
     bill_numbers = {b["bill_number"] for b in db.list_bills(conn, session_id, sort=sort, **filters)}
@@ -708,7 +736,9 @@ async def bulk_tag(
     filters = _parse_filters(
         form.get("search", ""), form.get("impact", ""), form.get("hide_low_relevance", ""),
         form.get("watching_only", ""), form.get("tags", ""), form.get("bill_numbers", ""),
+        form.get("outcome_area", ""), form.get("area_impact", ""),
     )
+    _resolve_outcome_area(conn, session_id, filters)
     sort = form.get("sort", "bill_number")
     tag = _clean_tag(form.get("bulk_tag", ""))
 
@@ -749,7 +779,9 @@ async def bulk_delete_tag(
     filters = _parse_filters(
         form.get("search", ""), form.get("impact", ""), form.get("hide_low_relevance", ""),
         form.get("watching_only", ""), form.get("tags", ""), form.get("bill_numbers", ""),
+        form.get("outcome_area", ""), form.get("area_impact", ""),
     )
+    _resolve_outcome_area(conn, session_id, filters)
     sort = form.get("sort", "bill_number")
     tag = form.get("delete_tag", "").strip().lower().replace(" ", "-")
 
@@ -819,12 +851,18 @@ async def export_csv(
     tags: str = "",
     sort: str = "bill_number",
     bill_numbers: str = "",
+    outcome_area: str = "",
+    area_impact: str = "",
     columns: str = "bill_number,title,status,ai_impact,ai_reason,ai_tags,watching",
     conn: sqlite3.Connection = Depends(get_conn),
     session_id: int = Depends(get_session_id),
 ):
     """Export filtered bills as CSV with selected columns."""
-    filters = _parse_filters(search, impact, hide_low_relevance, watching_only, tags, bill_numbers)
+    filters = _parse_filters(
+        search, impact, hide_low_relevance, watching_only, tags, bill_numbers,
+        outcome_area, area_impact,
+    )
+    _resolve_outcome_area(conn, session_id, filters)
     filtered = db.list_bills(conn, session_id, sort=sort, **filters)
 
     selected_columns = [c.strip() for c in columns.split(",") if c.strip() in AVAILABLE_COLUMNS]
@@ -1223,12 +1261,60 @@ async def bill_compare_diff(
 
 # --- Pipeline Management ---
 
+def _regenerate_tracked_config(db_path: Path) -> Path:
+    """Write config/bills-<year>.json from the active session's tracked bills.
+
+    UI-triggered pipeline runs must operate on exactly the DB'"'"'s tracked set
+    (including bills added by `discover` since the last config write), never on
+    a stale hand-written config that may belong to a different session. User
+    tracking notes round-trip through tracking_reason so nothing is lost.
+    """
+    logger = logging.getLogger(__name__)
+    conn = db.get_connection(db_path)
+    try:
+        session = db.get_active_session(conn)
+        if not session:
+            raise RuntimeError("No active session configured")
+        bills = db.list_bills(conn, session["id"])
+        if not bills:
+            raise RuntimeError(
+                f"No tracked bills in active session '{session["name"]}' - run discover first"
+            )
+        config = {
+            "session": session["name"],
+            "state": session["state"],
+            "bills": [
+                {
+                    "bill_number": b["bill_number"],
+                    "tracking_reason": (b.get("tracking_metadata") or {}).get("notes", ""),
+                    "priority": "medium",
+                    "tags": [],
+                }
+                for b in bills
+            ],
+            "metadata": {
+                "organization": "Local Government",
+                "session_year": session["year"],
+                "last_updated": datetime.now().strftime("%Y-%m-%d"),
+                "notes": "Regenerated from DB-tracked bills by UI pipeline run",
+            },
+        }
+        out_path = db_path.parent / "config" / f"bills-{session["year"]}.json"
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(out_path, "w") as f:
+            json.dump(config, f, indent=2)
+        logger.info("Regenerated %s with %d bills", out_path, len(config["bills"]))
+        return out_path
+    finally:
+        conn.close()
+
+
 def _run_pipeline(db_path: Path, mode: str) -> None:
     """Run pipeline synchronously in a background thread."""
     from ..pipeline import Pipeline
 
-    config_path = db_path.parent / "config" / "bills.json"
     try:
+        config_path = _regenerate_tracked_config(db_path)
         with Pipeline(db_path=db_path) as pipeline:
             if mode == "update":
                 result = pipeline.run(config_path=config_path, update_mode=True)

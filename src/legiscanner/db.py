@@ -767,6 +767,8 @@ def list_bills(
     watching_only: bool = False,
     tags: list[str] | None = None,
     bill_numbers: set[str] | None = None,
+    outcome_area_id: int | None = None,
+    min_area_impact: int | None = None,
     sort: str = "bill_number",
 ) -> list[dict]:
     """Filter/sort bills, returning BillOutput-shaped dicts.
@@ -783,6 +785,16 @@ def list_bills(
         WHERE b.session_id = ?
     """
     params: list[Any] = [session_id]
+
+    if outcome_area_id is not None or min_area_impact is not None:
+        sql += " AND EXISTS (SELECT 1 FROM bill_outcome_scores bs WHERE bs.bill_id = b.id"
+        if outcome_area_id is not None:
+            sql += " AND bs.outcome_area_id = ?"
+            params.append(outcome_area_id)
+        if min_area_impact is not None:
+            sql += " AND COALESCE(bs.user_impact_override, bs.ai_impact) >= ?"
+            params.append(min_area_impact)
+        sql += ")"
 
     if bill_numbers:
         placeholders = ",".join("?" for _ in bill_numbers)
