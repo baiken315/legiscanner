@@ -13,7 +13,8 @@ LLM. Includes a web interface for browsing, tagging, and taking notes.
 - **SQLite storage**: One database file, cross-session queryable, no JSON-file rewrites on every edit
 - **Full Bill Data**: Fetches complete bill text, sponsors, history, and status
 - **Smart Updates**: Only re-fetches bills that have changed (using LegiScan's `change_hash`)
-- **AI Analysis**: Auto-generate tags, relevance reasoning, and impact scores using a local LLM (Ollama or llama.cpp), driven by your own topic vocabulary — not hardcoded categories
+- **AI Analysis**: Auto-generate tags, relevance reasoning, and impact scores using a local LLM (any OpenAI-compatible endpoint: Ollama, llama.cpp, llama-swap), driven by your own topic vocabulary — not hardcoded categories
+- **Outcome-area impact scoring**: Full analysis scores each bill 1–5 against a configurable strategic-plan taxonomy — default is Fairfax County's 10 community outcome areas ([customizing yours](#outcome-areas-impact-scoring))
 - **Web Interface**: Interactive bill browser with re-analysis and an AI legislative assistant
 - **Companion bill detection**: Automatically links House/Senate companion bills by title similarity
 - **Cross-session bill lineages**: Tracks how the same bill evolves across legislative sessions (title-similarity detection), with a lineage view + cross-session diff in the UI
@@ -57,6 +58,8 @@ Everything lives in one SQLite database (default `legiscanner.db`):
 | `bill_texts`, `sponsors`, `history` | Bill detail, one row per item |
 | `bill_topics` | Tag links, tracked separately for `ai`- vs `user`-sourced tags |
 | `tracking` | Watching status, notes, impact scores (AI + user override) |
+| `outcome_areas` | Fixed impact-scoring taxonomy per session (default: Fairfax County strategic-plan areas) |
+| `bill_outcome_scores` | Per-bill, per-area impact score + reason (user-overridable); overall impact = highest area score |
 | `tracking_history` | Audit trail of tracking changes (seeded at first run, then by a trigger) |
 | `companions` | Detected House/Senate companion bill pairs |
 | `bill_lineages`, `bill_lineage_members` | Cross-session bill lineages (a bill's evolution across sessions) |
@@ -102,6 +105,18 @@ legiscanner autotag --db legiscanner.db --full --bill HB967  # Retag one bill
 legiscanner autotag --db legiscanner.db --model qwen3.6-35b-a3b --ollama-url http://host:8080/
 ```
 
+### `legiscanner seed-outcome-areas`
+
+Seed (or update) the fixed outcome-area taxonomy for a session. The default
+set is Fairfax County's 10 strategic-plan community outcome areas, defined in
+`src/legiscanner/outcome_areas.py`. See [Outcome Areas](#outcome-areas-impact-scoring)
+for how to swap in your own taxonomy.
+
+```bash
+legiscanner seed-outcome-areas --db legiscanner.db               # active session
+legiscanner seed-outcome-areas --db legiscanner.db --session 2   # a specific session
+```
+
 ### `legiscanner serve`
 
 Start the interactive web interface with AI-powered features.
@@ -113,7 +128,7 @@ legiscanner serve --db legiscanner.db --reload   # Development mode
 ```
 
 Features:
-- Bill browser with search, filter (impact, tags, watching), and sort
+- Bill browser with search, filter (outcome area + min score, impact, tags, watching), and sort
 - **Re-analyze button**: Retag any bill directly from the UI
 - **Legislative Assistant**: AI chat for analyzing bills, political scenarios, and local government implications
 - **Bulk actions**: Watch/unwatch, tag/untag across a filtered set
@@ -226,6 +241,44 @@ VALUES (1, 'housing', 'Housing supply, affordability, landlord-tenant issues',
 - `description` shapes the AI tagging prompt
 - `search_keywords` (optional) drives `legiscanner discover` for that topic
 - `is_ai_taggable = 0` excludes a topic from the AI prompt while still allowing it as a manual user tag
+
+### Outcome Areas (Impact Scoring)
+
+Impact scoring uses a **fixed taxonomy** of strategic-plan outcome areas —
+distinct from the free-form `topics` table. During full analysis the AI scores
+each bill 1–5 against every area it genuinely touches (a bill can score in
+multiple areas); the bill's overall impact is the highest area score. Area
+names and descriptions feed directly into the scoring prompt, and per-area
+scores (with reasons) are shown in the bill's Overview tab, where they can be
+overridden by hand.
+
+The default/native set is **Fairfax County's 10 strategic-plan community
+outcome areas** — published civic data — defined as `FAIRFAX_OUTCOME_AREAS`
+in [`src/legiscanner/outcome_areas.py`](src/legiscanner/outcome_areas.py).
+Organizations with a different strategic plan can swap in their own:
+
+1. **Define the taxonomy** in `src/legiscanner/outcome_areas.py`. Either edit
+   `FAIRFAX_OUTCOME_AREAS` in place, or add a new list (e.g.
+   `MY_ORG_OUTCOME_AREAS`) and update the import in the `seed-outcome-areas`
+   command in `src/legiscanner/cli.py`. Each entry is a dict with:
+   - `slug` — stable kebab-case identifier. Scored bills and the UI's area
+     filter reference areas by slug, so keep slugs stable once bills have
+     been scored.
+   - `name` — display name shown in the UI and in prompts.
+   - `description` — one or two sentences of what the area covers. This goes
+     into the AI prompt and shapes scoring, so write it to guide relevance
+     judgments (the Fairfax descriptions are adapted from the county's public
+     strategic plan).
+2. **Seed each session** you want to use it in:
+   `legiscanner seed-outcome-areas --session <id>` (idempotent — safe to
+   re-run when names/descriptions change).
+3. **Re-score** with `legiscanner autotag --full` (add `--new-only` to leave
+   previously scored bills alone).
+
+Caveat when swapping taxonomies *after* bills have been scored: re-seeding
+updates existing slugs in place but does **not** remove areas dropped from
+the list, so old scores can linger. For a clean swap, seed the new taxonomy
+before the first `autotag --full` run for that session.
 
 ## Workflow Examples
 

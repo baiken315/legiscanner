@@ -18,7 +18,8 @@
         <p style="margin-bottom: 1.5rem; color: var(--text-muted);">
             Legiscanner tracks Virginia General Assembly bills for local government review.
             It discovers bills matching your organization's tracked topics, fetches full bill data
-            from the LegiScan API, and optionally auto-analyzes bills using a local AI model (Ollama).
+            from the LegiScan API, and optionally auto-analyzes bills using your configured local
+            LLM (any OpenAI-compatible endpoint — Ollama, llama.cpp, llama-swap).
         </p>
 
         <h3 style="margin: 1.5rem 0 0.75rem;">Pipeline Controls</h3>
@@ -27,7 +28,8 @@
             <h4 style="margin-bottom: 0.5rem;">&uarr; Smart Update</h4>
             <p style="font-size: 0.875rem; color: var(--text-muted);">
                 Re-fetches only bills whose data has changed since the last pull, using LegiScan's
-                change_hash to detect updates. Quick and efficient. Ideal for daily or weekly checks.
+                change_hash to detect updates. Operates on the bills currently tracked in the active
+                session. Quick and efficient. Ideal for daily or weekly checks.
             </p>
         </div>
 
@@ -42,10 +44,18 @@
         <div class="help-card" style="background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; margin-bottom: 1rem;">
             <h4 style="margin-bottom: 0.5rem;">&starf; Auto-tag New</h4>
             <p style="font-size: 0.875rem; color: var(--text-muted);">
-                Sends unanalyzed bills to the local AI model (Ollama) for topic tagging, impact
-                scoring, and relevance reasoning. Only tags new unanalyzed bills. Requires running Ollama.
+                Sends unanalyzed bills to the session's configured LLM for topic tagging,
+                outcome-area impact scoring, and relevance reasoning. Only analyzes bills that
+                haven't been scored yet. The endpoint and model are set per session in the database.
             </p>
         </div>
+
+        <p style="margin-bottom: 1.5rem; font-size: 0.875rem; color: var(--text-muted);">
+            New bills enter tracking from the command line — <code>legiscanner discover</code>
+            (topic keyword search), <code>sync-session</code> (full-session safety net), or
+            <code>import-config</code> (hand-curated list). The buttons above then update and
+            analyze whatever is tracked.
+        </p>
 
         <h3 style="margin: 1.5rem 0 0.75rem;">Filtering &amp; Sorting</h3>
 
@@ -88,14 +98,28 @@
                     Jump to specific bills by comma-separated numbers (e.g., HB1234, SB567).
                 </p>
             </div>
+            <div class="help-card" style="background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 1rem;">
+                <h4 style="margin-bottom: 0.5rem;">Outcome Area</h4>
+                <p style="font-size: 0.8125rem; color: var(--text-muted);">
+                    Filter by your strategic-plan outcome area (e.g. Housing and Neighborhood
+                    Livability) and a minimum score (2+ through 5 only). The AI scores bills per
+                    area during full analysis; the badge on each card is the highest area score.
+                </p>
+            </div>
+            <div class="help-card" style="background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 1rem;">
+                <h4 style="margin-bottom: 0.5rem;">Sort</h4>
+                <p style="font-size: 0.8125rem; color: var(--text-muted);">
+                    Order the list by bill number, impact, watching status, last action date, or title.
+                </p>
+            </div>
         </div>
 
         <h3 style="margin: 1.5rem 0 0.75rem;">Bill Detail Modal</h3>
         <p style="margin-bottom: 1rem;">Click any bill card to open a detailed view with these tabs:</p>
         <ul style="margin-bottom: 1.5rem; padding-left: 1.5rem; font-size: 0.875rem;">
             <li><strong>Overview</strong> &mdash; Summary, tracking info, sponsors, history, external links</li>
-            <li><strong>Bill Text</strong> &mdash; Full text with version selector and copy button</li>
-            <li><strong>Legislative Assistant</strong> &mdash; Chat with Ollama AI about bill implications, preemption risk, political dynamics. Responses can be added to bill notes.</li>
+            <li><strong>Bill Text</strong> &mdash; Full text with version selector, copy button, and a &ldquo;Compare Versions&rdquo; link (side-by-side diff of bill versions)</li>
+            <li><strong>Legislative Assistant</strong> &mdash; Chat with the session's LLM about bill implications, preemption risk, political dynamics. Responses can be added to bill notes.</li>
             <li><strong>Lineage</strong> &mdash; Shown only when the bill is part of a cross-session lineage; a timeline of the same bill across sessions with a link to the full lineage.</li>
         </ul>
 
@@ -107,8 +131,15 @@
             <li><strong>Export CSV</strong> &mdash; Download filtered bills with chosen columns</li>
         </ul>
 
-        <h3 style="margin: 1.5rem 0 0.75rem;">Impact Scores</h3>
-        <p style="margin-bottom: 0.5rem;">AI scores each bill 1-5 on significance for local government:</p>
+        <h3 style="margin: 1.5rem 0 0.75rem;">Impact Scores &amp; Outcome Areas</h3>
+        <p style="margin-bottom: 0.5rem;">
+            Full analysis scores each bill against your organization's <strong>outcome areas</strong>
+            &mdash; a fixed strategic-plan taxonomy (default: Fairfax County's 10 community outcome
+            areas; configurable in <code>src/legiscanner/outcome_areas.py</code>, see the README).
+            A bill can score in multiple areas; the badge on each card is the <strong>highest area
+            score</strong>. Per-area scores and reasoning appear in the bill's Overview tab, where
+            you can override them by hand. The overall scale:
+        </p>
         <table style="width: 100%; font-size: 0.875rem; margin-bottom: 1.5rem; border-collapse: collapse;">
             <tr style="background: #f8fafc;">
                 <td style="padding: 0.5rem; border-bottom: 1px solid var(--border); font-weight: 600;">Score</td>
@@ -174,8 +205,8 @@
             at the top of the bill list lets you browse any session (and set one as the active default for
             pipeline runs). The <code>--session</code> flag on CLI commands
             (<code>discover</code>, <code>sync-session</code>, <code>autotag</code>,
-            <code>export-text</code>, <code>link-companions</code>) targets a specific session instead of
-            the active one. Use <code>legiscanner sessions-local</code> to list the sessions in your
+            <code>export-text</code>, <code>link-companions</code>, <code>seed-outcome-areas</code>)
+            targets a specific session instead of the active one. Use <code>legiscanner sessions-local</code> to list the sessions in your
             database.
         </p>
 
@@ -192,11 +223,17 @@
             </table>
         </div>
 
+        <p style="margin: 1rem 0 1.5rem; font-size: 0.8125rem; color: var(--text-muted);">
+            Data management (CLI): <code>legiscanner backup</code> takes a consistent copy of the
+            database; <code>legiscanner compact</code> reclaims disk space. Both operate on
+            <code>legiscanner.db</code>, the system of record (not committed to git).
+        </p>
+
         <h3 style="margin: 1.5rem 0 0.75rem;">Data Sources</h3>
         <ul style="font-size: 0.875rem; margin-bottom: 1.5rem;">
             <li><a href="https://legiscan.com/VA" target="_blank" style="color: var(--primary-light);">LegiScan</a> &mdash; Primary data source for bill metadata and text</li>
             <li><a href="https://lis.virginia.gov/" target="_blank" style="color: var(--primary-light);">Virginia LIS</a> &mdash; Official Virginia legislative information</li>
-            <li><a href="https://ollama.ai/" target="_blank" style="color: var(--primary-light);">Ollama</a> &mdash; Local AI model for analysis</li>
+            <li>Your LLM server &mdash; <a href="https://ollama.ai/" target="_blank" style="color: var(--primary-light);">Ollama</a>, llama.cpp, llama-swap, or any OpenAI-compatible endpoint (configured per session)</li>
         </ul>
     </div>
 </div>
