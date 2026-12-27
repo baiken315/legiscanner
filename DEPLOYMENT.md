@@ -126,6 +126,45 @@ View logs:
 sudo journalctl -u legiscanner -f
 ```
 
+## Weekly Automation (optional systemd timer)
+
+For a set-and-forget refresh, `scripts/weekly_update.py` runs the full cycle
+against the active session: `discover` (topic keyword search), `run --update`
+(fetch new/changed bills), and `autotag --full --new-only` (AI analysis of
+newly tracked bills). Install it as a weekly user timer:
+
+`~/.config/systemd/user/legiscanner-weekly.service`:
+
+```ini
+[Unit]
+Description=Legiscanner weekly session refresh (discover + update + autotag)
+
+[Service]
+Type=oneshot
+WorkingDirectory=/path/to/Legiscanner
+ExecStart=/path/to/Legiscanner/.venv/bin/python scripts/weekly_update.py
+```
+
+`~/.config/systemd/user/legiscanner-weekly.timer`:
+
+```ini
+[Unit]
+Description=Weekly Legiscanner refresh (Sunday 21:00)
+
+[Timer]
+OnCalendar=Sun *-*-* 21:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+Enable with `systemctl --user daemon-reload && systemctl --user enable --now legiscanner-weekly.timer`,
+and make the service survive reboots with `loginctl enable-linger $USER`.
+Check runs with `journalctl --user -u legiscanner-weekly.service`.
+`Persistent=true` means a missed run (machine off or asleep) fires at the
+next boot.
+
 ## Cloudflare Tunnel Configuration
 
 > **Warning:** Legiscanner has no built-in authentication. Anyone who can reach
@@ -199,6 +238,15 @@ legiscanner link-lineages --db legiscanner.db
 # Back up the updated database (it's not tracked in git)
 legiscanner backup --db legiscanner.db -o backups
 ```
+
+In the web UI, the same operations are one click each — **Discover New**
+(topic keyword search), **Smart Update**, **Full Refresh**, and **Auto-tag New** —
+all operating on the bills tracked in the active session. New bills enter
+tracking via the Discover New button or the CLI (`discover`, `sync-session`,
+`import-config`). Prefer `sync-session` for a session's initial intake: it
+pulls the full LegiScan master list (the authoritative, complete set), while
+`discover` relies on LegiScan's keyword search, whose index lags bill
+introduction by days.
 
 > **Restart the web server after pulling new code.** The server loads routes
 > and templates into memory at startup, so a `git pull` alone won't pick up

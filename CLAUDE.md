@@ -28,6 +28,14 @@ session master list via `getMasterList` as a periodic safety net for anything
 keyword search misses. Both only add bare bill-number rows — `legiscanner run`
 does the actual `getBill`/`getBillText` fetch and fills in full detail.
 
+The discovery loop lives in `pipeline.discover_bills()` — shared by the CLI
+command, the web UI's `POST /pipeline/discover` route, and
+`scripts/weekly_update.py`. UI-triggered pipeline runs regenerate their bill
+config from the DB-tracked set via `pipeline.regenerate_tracked_config()`
+(`config/bills-<year>.json`) instead of reading a possibly stale hand-written
+config. `scripts/weekly_update.py` chains discover → update → autotag for the
+active session; deploy it with a weekly systemd user timer (see DEPLOYMENT.md).
+
 There is no more "combined.json" or per-bill JSON files. All state — bill
 metadata, text, sponsors, history, tags, tracking, companion links — lives in
 one SQLite database file, spanning all sessions (cross-session queryable).
@@ -106,6 +114,8 @@ legiscanner/
 │           ├── app.py         # FastAPI app factory
 │           ├── routes.py      # HTTP routes — all reads/writes go through db.py
 │           └── templates/     # Jinja2 templates (bill list, detail, tracking, chat, lineage)
+├── scripts/
+│   └── weekly_update.py       # discover → update → autotag cycle (weekly systemd timer)
 ├── config/
 │   └── bills.json             # Optional hand-curated bill list (legiscanner import-config)
 └── output/

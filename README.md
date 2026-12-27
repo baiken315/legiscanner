@@ -288,7 +288,11 @@ before the first `autotag --full` run for that session.
 ```bash
 # Configure topics with search keywords (via SQL, or a future admin UI), then:
 legiscanner sessions                          # Find your VA session ID
-legiscanner discover --session-id 2237
+# Create the local session and make it active (no CLI command yet — see Roadmap):
+.venv/bin/python -c "from legiscanner import db; \
+  conn = db.get_connection('legiscanner.db'); \
+  print(db.get_or_create_session(conn, state='VA', name='2026 Regular Session', year=2026, legiscan_session_id=2237))"
+legiscanner sync-session --session-id 2237    # full master list (or: discover for topic matches only)
 legiscanner run --db legiscanner.db
 legiscanner autotag --db legiscanner.db --full
 legiscanner serve --db legiscanner.db
@@ -307,13 +311,25 @@ legiscanner link-companions --db legiscanner.db
 When a new session starts, bring in its bills and connect them to last year's:
 
 ```bash
+# 0. Create the local session and make it active (no CLI command yet — see Roadmap):
+.venv/bin/python -c "from legiscanner import db; \
+  conn = db.get_connection('legiscanner.db'); \
+  print(db.get_or_create_session(conn, state='VA', name='2027 Regular Session', year=2027, legiscan_session_id=2312))"
+
 legiscanner sessions                              # find the new session's LegiScan ID
-legiscanner discover --session-id 2312 --session 2   # add bills for the new local session
-legiscanner run --db legiscanner.db
-legiscanner autotag --db legiscanner.db --full
+legiscanner sync-session --session-id 2312        # comprehensive intake: full master list
+legiscanner run --db legiscanner.db --update      # fetch full detail for new bills
+legiscanner seed-outcome-areas --session 2        # impact-scoring taxonomy BEFORE autotag
+legiscanner autotag --db legiscanner.db --full --new-only
 legiscanner link-companions --db legiscanner.db
 legiscanner link-lineages --db legiscanner.db      # connect re-introduced bills across sessions
 ```
+
+`sync-session` pulls every bill in the session's LegiScan master list (the
+authoritative, complete set); `discover` adds topic-keyword matches only and
+works well as a lighter-weight periodic refresh — LegiScan's search index
+lags bill introduction by days, so the two complement each other. With the
+weekly timer installed (see DEPLOYMENT.md), both happen automatically.
 
 After `link-lineages`, re-introduced bills show a &#8635; indicator, the **Lineages**
 link lists the lineages, and each bill's detail modal gains a Lineage tab with a
@@ -359,6 +375,7 @@ and ask for a private contact, or use GitHub's private vulnerability reporting.
 - Built-in authentication and CSRF protection for the web UI (multi-user / hosted use)
 - Content-Security-Policy (requires moving inline scripts/handlers out of the templates)
 - Admin UI for managing topics and sessions (currently edited via SQL)
+- A `create-session` CLI command (new sessions currently require `db.get_or_create_session` or `import-config`)
 
 ## License
 
