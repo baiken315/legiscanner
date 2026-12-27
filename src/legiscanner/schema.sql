@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     year                 INTEGER NOT NULL,
     legiscan_session_id  INTEGER,                      -- LegiScan's own session_id (distinct from this table's id)
     ollama_url           TEXT NOT NULL DEFAULT 'http://localhost:8080/',
-    model                TEXT NOT NULL DEFAULT 'qwen3.6-35b-a3b',
+    model                TEXT NOT NULL DEFAULT 'qwen4-35b-a3b-q8',
     active               INTEGER NOT NULL DEFAULT 1,
     created_at           TEXT NOT NULL DEFAULT (datetime('now'))
 );

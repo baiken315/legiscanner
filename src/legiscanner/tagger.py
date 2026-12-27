@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 # against a file with no session context). Normal operation reads ollama_url/model from
 # the active session's row instead of these constants.
 DEFAULT_OLLAMA_URL = "http://localhost:8080/"
-DEFAULT_MODEL = "qwen3.6-35b-a3b"
+DEFAULT_MODEL = "qwen4-35b-a3b-q8"
 
 ANALYSIS_PROMPT_TEMPLATE = """You are a legislative analyst for local government staff. Analyze this bill and provide structured output.
 
