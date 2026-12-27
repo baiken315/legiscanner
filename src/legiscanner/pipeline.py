@@ -1,5 +1,6 @@
 """Main pipeline for fetching and processing Virginia legislative bills."""
 
+import json
 import logging
 import re
 import sqlite3
@@ -524,3 +525,96 @@ class Pipeline:
 
     def __exit__(self, *args) -> None:
         self.close()
+
+
+def discover_bills(
+    conn: sqlite3.Connection,
+    client: LegiScanClient,
+    session_id: int,
+    *,
+    state: str = "VA",
+    legiscan_session_id: int | None = None,
+) -> dict:
+    """Run each tracked topic's search_keywords against LegiScan; add new matches.
+
+    For every topic in the session that has `search_keywords` set, runs a LegiScan
+    boolean search and adds newly-found bill numbers as bare rows (bill_number
+    only - `Pipeline.run` fetches full detail afterward). Additive: never removes
+    or overwrites tracked bills. A keyword match is not AI-confirmed relevance -
+    run autotag for that.
+
+    Returns {"topics": int, "matched": int, "added": int, "per_topic": dict}.
+    """
+    topics = [t for t in db.list_topics(conn, session_id) if t["search_keywords"]]
+    seen: set[str] = set()
+    added = 0
+    per_topic: dict[str, dict[str, int]] = {}
+    for topic in topics:
+        matched = 0
+        topic_added = 0
+        results = client.search_all(
+            state=state, query=topic["search_keywords"], session_id=legiscan_session_id
+        )
+        for r in results:
+            bn = normalize_bill_number(r.get("bill_number", ""))
+            if not bn:
+                continue
+            matched += 1
+            if bn in seen:
+                continue
+            seen.add(bn)
+            if not db.get_bill(conn, session_id, bn):
+                db.bare_upsert_bill(conn, session_id, bn)
+                added += 1
+                topic_added += 1
+        per_topic[topic["name"]] = {"matched": matched, "added": topic_added}
+    conn.commit()
+    return {"topics": len(topics), "matched": len(seen), "added": added, "per_topic": per_topic}
+
+
+def regenerate_tracked_config(db_path: Path) -> Path:
+    """Write config/bills-<year>.json from the active session's tracked bills.
+
+    Pipeline runs triggered from the web UI (and the weekly update script) must
+    operate on exactly the DB's tracked set - including bills added by `discover`
+    or `sync-session` since the last config write - never on a stale hand-written
+    config that may belong to a different session. User tracking notes round-trip
+    through tracking_reason so nothing is lost on re-fetch.
+    """
+    conn = db.get_connection(db_path)
+    try:
+        session = db.get_active_session(conn)
+        if not session:
+            raise RuntimeError("No active session configured")
+        bills = db.list_bills(conn, session["id"])
+        if not bills:
+            raise RuntimeError(
+                f"No tracked bills in active session '{session['name']}' - run discover first"
+            )
+        config = {
+            "session": session["name"],
+            "state": session["state"],
+            "bills": [
+                {
+                    "bill_number": b["bill_number"],
+                    "tracking_reason": (b.get("tracking_metadata") or {}).get("notes", ""),
+                    "priority": "medium",
+                    "tags": [],
+                }
+                for b in bills
+            ],
+            "metadata": {
+                "organization": "Local Government",
+                "session_year": session["year"],
+                "last_updated": datetime.now().strftime("%Y-%m-%d"),
+                "notes": "Regenerated from DB-tracked bills",
+            },
+        }
+        out_path = db_path.parent / "config" / f"bills-{session['year']}.json"
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(out_path, "w") as f:
+            json.dump(config, f, indent=2)
+        logger.info("Regenerated %s with %d bills", out_path, len(config["bills"]))
+        return out_path
+    finally:
+        conn.close()

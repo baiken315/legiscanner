@@ -3,7 +3,6 @@
 import csv
 import html
 import io
-import json
 import logging
 import re
 import sqlite3
@@ -1261,60 +1260,12 @@ async def bill_compare_diff(
 
 # --- Pipeline Management ---
 
-def _regenerate_tracked_config(db_path: Path) -> Path:
-    """Write config/bills-<year>.json from the active session's tracked bills.
-
-    UI-triggered pipeline runs must operate on exactly the DB'"'"'s tracked set
-    (including bills added by `discover` since the last config write), never on
-    a stale hand-written config that may belong to a different session. User
-    tracking notes round-trip through tracking_reason so nothing is lost.
-    """
-    logger = logging.getLogger(__name__)
-    conn = db.get_connection(db_path)
-    try:
-        session = db.get_active_session(conn)
-        if not session:
-            raise RuntimeError("No active session configured")
-        bills = db.list_bills(conn, session["id"])
-        if not bills:
-            raise RuntimeError(
-                f"No tracked bills in active session '{session["name"]}' - run discover first"
-            )
-        config = {
-            "session": session["name"],
-            "state": session["state"],
-            "bills": [
-                {
-                    "bill_number": b["bill_number"],
-                    "tracking_reason": (b.get("tracking_metadata") or {}).get("notes", ""),
-                    "priority": "medium",
-                    "tags": [],
-                }
-                for b in bills
-            ],
-            "metadata": {
-                "organization": "Local Government",
-                "session_year": session["year"],
-                "last_updated": datetime.now().strftime("%Y-%m-%d"),
-                "notes": "Regenerated from DB-tracked bills by UI pipeline run",
-            },
-        }
-        out_path = db_path.parent / "config" / f"bills-{session["year"]}.json"
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(out_path, "w") as f:
-            json.dump(config, f, indent=2)
-        logger.info("Regenerated %s with %d bills", out_path, len(config["bills"]))
-        return out_path
-    finally:
-        conn.close()
-
-
 def _run_pipeline(db_path: Path, mode: str) -> None:
     """Run pipeline synchronously in a background thread."""
-    from ..pipeline import Pipeline
+    from ..pipeline import Pipeline, regenerate_tracked_config
 
     try:
-        config_path = _regenerate_tracked_config(db_path)
+        config_path = regenerate_tracked_config(db_path)
         with Pipeline(db_path=db_path) as pipeline:
             if mode == "update":
                 result = pipeline.run(config_path=config_path, update_mode=True)
@@ -1362,6 +1313,7 @@ def _pipeline_status_html(polling: bool = False) -> str:
             "update": "Smart update",
             "refresh": "Full refresh",
             "autotag": "Auto-tagging",
+            "discover": "Discovering new bills",
         }.get(_pipeline_state["action"], "Running")
         poll_attrs = 'hx-get="/pipeline/status" hx-trigger="every 2s" hx-target="#pipeline-status" hx-swap="innerHTML"' if polling else ""
         return f'<span class="pipeline-running" {poll_attrs}>⟳ {action_label} in progress...</span>'
@@ -1373,6 +1325,35 @@ def _pipeline_status_html(polling: bool = False) -> str:
         return f'<span class="pipeline-done">✓ {html.escape(_pipeline_state["last_result"])}</span>'
 
     return '<span class="pipeline-idle">Ready</span>'
+
+
+def _run_discover(db_path: Path) -> None:
+    """Run topic discovery for the active session in a background thread."""
+    from ..client import LegiScanClient
+    from ..pipeline import discover_bills
+
+    try:
+        conn = db.get_connection(db_path)
+        session = db.get_active_session(conn)
+        if not session:
+            raise RuntimeError("No active session configured")
+        with LegiScanClient() as client:
+            stats = discover_bills(
+                conn, client, session["id"],
+                legiscan_session_id=session["legiscan_session_id"],
+            )
+        conn.close()
+        _pipeline_state["last_result"] = (
+            f"Discovery complete: {stats['added']} new bill(s) "
+            f"({stats['matched']} matched across {stats['topics']} topics) - "
+            f"run Smart Update to fetch details"
+        )
+    except Exception as e:
+        _pipeline_state["last_error"] = str(e)
+        _pipeline_state["last_result"] = None
+    finally:
+        _pipeline_state["running"] = False
+        _pipeline_state["started_at"] = None
 
 
 @router.get("/pipeline/status", response_class=HTMLResponse)
@@ -1409,6 +1390,16 @@ async def pipeline_refresh(request: Request, background_tasks: BackgroundTasks):
     _start_pipeline("refresh", "Full refresh")
     background_tasks.add_task(_run_pipeline, request.app.state.db_path, "refresh")
     return HTMLResponse(RUNNING_HTML.format(label="Full refresh"))
+
+
+@router.post("/pipeline/discover", response_class=HTMLResponse)
+async def pipeline_discover(request: Request, background_tasks: BackgroundTasks):
+    """Trigger topic discovery for the active session."""
+    if _pipeline_state["running"]:
+        return HTMLResponse('<span class="pipeline-running">Already running...</span>')
+    _start_pipeline("discover", "Discovering new bills")
+    background_tasks.add_task(_run_discover, request.app.state.db_path)
+    return HTMLResponse(RUNNING_HTML.format(label="Discovering new bills"))
 
 
 @router.post("/pipeline/autotag", response_class=HTMLResponse)

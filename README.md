@@ -133,6 +133,7 @@ Features:
 - **Legislative Assistant**: AI chat for analyzing bills, political scenarios, and local government implications
 - **Bulk actions**: Watch/unwatch, tag/untag across a filtered set
 - **CSV export**: Configurable columns, respects current filters
+- **Pipeline controls**: one-click Discover (topic keyword search), Smart Update, Full Refresh, and Auto-tag — all operating on the active session
 
 ### `legiscanner link-companions`
 

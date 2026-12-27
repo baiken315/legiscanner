@@ -34,6 +34,16 @@
         </div>
 
         <div class="help-card" style="background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; margin-bottom: 1rem;">
+            <h4 style="margin-bottom: 0.5rem;">🔍 Discover New</h4>
+            <p style="font-size: 0.875rem; color: var(--text-muted);">
+                Searches LegiScan using each tracked topic's keywords and adds any newly found
+                bills to the active session (additive &mdash; nothing is removed). LegiScan's
+                search index lags bill introduction by days, so run this regularly; a weekly
+                timer also does it automatically. Follow up with Smart Update to fetch details.
+            </p>
+        </div>
+
+        <div class="help-card" style="background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; margin-bottom: 1rem;">
             <h4 style="margin-bottom: 0.5rem;">&rarr; Full Refresh</h4>
             <p style="font-size: 0.875rem; color: var(--text-muted);">
                 Re-fetches <strong>all</strong> tracked bills from LegiScan, regardless of changes.
@@ -51,10 +61,10 @@
         </div>
 
         <p style="margin-bottom: 1.5rem; font-size: 0.875rem; color: var(--text-muted);">
-            New bills enter tracking from the command line — <code>legiscanner discover</code>
-            (topic keyword search), <code>sync-session</code> (full-session safety net), or
-            <code>import-config</code> (hand-curated list). The buttons above then update and
-            analyze whatever is tracked.
+            New bills enter tracking via the <strong>Discover New</strong> button (topic keyword
+            search) or the CLI — <code>legiscanner discover</code>, <code>sync-session</code>
+            (full-session safety net), or <code>import-config</code> (hand-curated list). Smart
+            Update and Full Refresh then fetch details for whatever is tracked.
         </p>
 
         <h3 style="margin: 1.5rem 0 0.75rem;">Filtering &amp; Sorting</h3>

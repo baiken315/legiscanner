@@ -15,7 +15,7 @@ from rich.table import Table
 
 from . import __version__, db
 from .client import LegiScanClient, LegiScanError
-from .pipeline import Pipeline, normalize_bill_number
+from .pipeline import Pipeline, discover_bills, normalize_bill_number
 
 # Load environment variables from .env file
 load_dotenv()
@@ -333,33 +333,21 @@ def discover(
         raise typer.Exit(0)
 
     console.print(f"[bold blue]Discovering bills for {len(topics)} topic(s)[/bold blue]")
+    for topic in topics:
+        console.print(f"  Searching topic '{topic['name']}': {topic['search_keywords']}")
 
-    seen: set[str] = set()
-    new_count = 0
     try:
         with LegiScanClient() as client:
-            for topic in topics:
-                console.print(f"  Searching topic '{topic['name']}': {topic['search_keywords']}")
-                results = client.search_all(
-                    state=state, query=topic["search_keywords"], session_id=legiscan_session_id
-                )
-                for r in results:
-                    bn = normalize_bill_number(r.get("bill_number", ""))
-                    if not bn or bn in seen:
-                        continue
-                    seen.add(bn)
-                    existing = db.get_bill(conn, session_id, bn)
-                    if not existing:
-                        db.bare_upsert_bill(conn, session_id, bn)
-                        new_count += 1
-        conn.commit()
+            stats = discover_bills(
+                conn, client, session_id, state=state, legiscan_session_id=legiscan_session_id
+            )
     except LegiScanError as e:
         console.print(f"[red]Error:[/red] {e}")
         raise typer.Exit(1)
 
     console.print()
     console.print(f"[bold green]Discovery complete![/bold green]")
-    console.print(f"Matched {len(seen)} bills across all topics, [green]{new_count} new[/green] added to tracking.")
+    console.print(f"Matched {stats['matched']} bills across all topics, [green]{stats['added']} new[/green] added to tracking.")
     console.print("Run `legiscanner run` to fetch full detail for newly tracked bills.")
 
 

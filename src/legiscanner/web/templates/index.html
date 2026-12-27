@@ -26,6 +26,12 @@
             ↻ Smart Update
         </button>
         <button class="btn btn-sm btn-secondary"
+                hx-post="/pipeline/discover"
+                hx-target="#pipeline-status"
+                hx-swap="innerHTML">
+            🔍 Discover New
+        </button>
+        <button class="btn btn-sm btn-secondary"
                 hx-post="/pipeline/refresh"
                 hx-target="#pipeline-status"
                 hx-swap="innerHTML"
