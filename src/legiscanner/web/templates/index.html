@@ -67,7 +67,6 @@
                    hx-trigger="keyup changed delay:500ms"
                    hx-target="#bill-grid"
                    hx-include="#search, #impact, #hide_low_relevance, #watching_only, #tags, #sort, #outcome_area, #area_impact">
-            <small class="filter-hint">Comma-separated bill numbers</small>
         </div>
 
         <div class="filter-group">
@@ -128,25 +127,6 @@
             </div>
         </div>
 
-        <div class="filter-group checkbox-group checkbox-pair">
-            <label>
-                <input type="checkbox" id="hide_low_relevance" name="hide_low_relevance" value="on" checked
-                       hx-get="/bills"
-                       hx-trigger="change"
-                       hx-target="#bill-grid"
-                       hx-include="#search, #impact, #watching_only, #tags, #sort, #bill_numbers, #outcome_area, #area_impact">
-                Hide low relevance
-            </label>
-            <label>
-                <input type="checkbox" id="watching_only" name="watching_only" value="on"
-                       hx-get="/bills"
-                       hx-trigger="change"
-                       hx-target="#bill-grid"
-                       hx-include="#search, #impact, #hide_low_relevance, #tags, #sort, #bill_numbers, #outcome_area, #area_impact">
-                Watching only
-            </label>
-        </div>
-
         <div class="filter-group">
             <label>Tags</label>
             <div class="tag-filter-container">
@@ -168,6 +148,7 @@
             </div>
         </div>
 
+        <div class="filters-footer">
         <div class="filter-group">
             <label for="sort">Sort</label>
             <select id="sort" name="sort"
@@ -183,7 +164,24 @@
             </select>
         </div>
 
-        <div class="bill-count" id="bill-count">{{ bill_count }} bills</div>
+            <label>
+                <input type="checkbox" id="hide_low_relevance" name="hide_low_relevance" value="on" checked
+                       hx-get="/bills"
+                       hx-trigger="change"
+                       hx-target="#bill-grid"
+                       hx-include="#search, #impact, #watching_only, #tags, #sort, #bill_numbers, #outcome_area, #area_impact">
+                Hide low relevance
+            </label>
+            <label>
+                <input type="checkbox" id="watching_only" name="watching_only" value="on"
+                       hx-get="/bills"
+                       hx-trigger="change"
+                       hx-target="#bill-grid"
+                       hx-include="#search, #impact, #hide_low_relevance, #tags, #sort, #bill_numbers, #outcome_area, #area_impact">
+                Watching only
+            </label>
+            <div class="bill-count" id="bill-count">{{ bill_count }} bills</div>
+        </div>
     </div>
 
     <!-- Bulk Actions (collapsed by default) -->
